@@ -1,0 +1,12 @@
+target/
+.git/
+.idea/
+.github/
+*.log
+*.zip
+media_cache/
+# Private values must never become part of an image
+.env*
+src/main/resources/application-local.yaml
+notification-service/
+gateway/

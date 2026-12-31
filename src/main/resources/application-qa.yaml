@@ -1,0 +1,13 @@
+# Acceptance test: the same settings as production, with test data.
+waymate:
+  cors:
+    # Required
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS}
+  oauth2:
+    google:
+      # Google returns to GOOGLE_REDIRECT_URI. The Expo proxy is for development only.
+      expo-proxy: ""
+
+server:
+  # Behind the ingress: take the address of the rider from X-Forwarded-For, which only private proxies may set.
+  forward-headers-strategy: native

@@ -1,0 +1,159 @@
+# Settings of every environment. Differences are in application-dev, -qa and -prod.yaml.
+# Private values never belong in a file that is in git: they come from environment variables (see .env.example)
+# or, on your own computer, from application-local.yaml, which git ignores.
+spring:
+  application:
+    name: waymate-service
+  profiles:
+    active: local
+  config:
+    import: optional:file:.env[.properties]
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 150MB
+      max-request-size: 150MB
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:127.0.0.1}:${POSTGRES_PORT:5432}/${POSTGRES_DB:waymate}
+    username: ${POSTGRES_USER:waymate}
+    # The default is for the database on your own computer. Production requires a password of its own.
+    password: ${POSTGRES_PASSWORD:waymate}
+    hikari:
+      # Per instance. All instances together must stay below max_connections of PostgreSQL (100).
+      maximum-pool-size: ${POSTGRES_POOL_SIZE:15}
+      connection-timeout: 5000
+  jpa:
+    # Queries belong in services. Otherwise every request would keep a connection until its answer is written.
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema (src/main/resources/db/migration); Hibernate only checks that the entities fit.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        # Loads the likes, members and receipts of a whole list with one query instead of one per row.
+        default_batch_fetch_size: 100
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3000ms
+  kafka:
+    # Notifications go to notification-service through Kafka. While it is down they wait in the table outbox.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      # Kafka has a message only when it is safe there, and never stores it twice because of a retry.
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Give up soon: the outbox tries again
+        max.block.ms: 5000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
+
+mega:
+  enabled: ${MEGA_ENABLED:true}
+  email: ${MEGA_EMAIL:}
+  password: ${MEGA_PASSWORD:}
+  root-folder: ${MEGA_ROOT_FOLDER:/Root/WayMate}
+  cache-dir: ${MEGA_CACHE_DIR:media_cache}
+
+server:
+  port: ${SERVER_PORT:8781}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+  # Road data and feeds are JSON text, which shrinks to about a fifth.
+  compression:
+    enabled: true
+    mime-types: application/json,text/plain
+    min-response-size: 2KB
+  shutdown: graceful
+
+logging:
+  level:
+    # OutboxRelay reports it once. These two would repeat it every few seconds, with the content of messages.
+    org.springframework.kafka.support.LoggingProducerListener: "OFF"
+    org.apache.kafka.clients.NetworkClient: ERROR
+  pattern:
+    # The request id is also returned to the client as X-Request-Id.
+    level: "%5p [%X{requestId:-}]"
+
+waymate:
+  jwt:
+    secret: ${JWT_SECRET:}
+    expiration-ms: 86400000
+
+  cors:
+    # Comma-separated web addresses that may use this server, for example https://waymate.example
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:http://localhost:[*],http://127.0.0.1:[*]}
+
+  features:
+    # 3D garage, free for every rider. false closes it; the app has the same switch (EXPO_PUBLIC_FEATURE_CUSTOM_GARAGE).
+    custom-garage: ${CUSTOM_GARAGE_ENABLED:true}
+
+  ai-agent:
+    base-url: ${AI_AGENT_URL:http://localhost:8000}
+    # Same value as AGENT_API_KEY of waymate-agent. Without it the agent refuses knowledge from outside.
+    api-key: ${AGENT_API_KEY:}
+
+  oauth2:
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+      # Production: https://<public host>/api/v1/user/google/callback, also registered in the Google Cloud console
+      redirect-uri: ${GOOGLE_REDIRECT_URI:}
+      # Development on a local network, where Google cannot reach this server
+      expo-proxy: ${GOOGLE_EXPO_PROXY:https://auth.expo.io/@lhlam.lehoang/waymate}
+
+  map:
+    # Valhalla (routes) and Photon (search). The defaults are run by volunteers: host your own for production.
+    routing-url: ${ROUTING_URL:https://valhalla1.openstreetmap.de}
+    search-url: ${MAP_SEARCH_URL:https://photon.komoot.io}
+
+  premium:
+    # false = traffic warnings are free for everyone, true = they need a paid plan
+    required-for-traffic: ${TRAFFIC_PREMIUM_REQUIRED:false}
+    # Lets the app confirm its own payment. For local testing only.
+    dev-mode: ${PREMIUM_DEV_MODE:false}
+    order-ttl-minutes: 30
+    plans:
+      - id: MONTHLY
+        name: Premium 1 tháng
+        price: ${PREMIUM_PRICE_MONTHLY:29000}
+        days: 30
+      - id: YEARLY
+        name: Premium 12 tháng
+        price: ${PREMIUM_PRICE_YEARLY:290000}
+        days: 365
+    bank:
+      code: ${PREMIUM_BANK_CODE:}
+      account-number: ${PREMIUM_BANK_ACCOUNT:}
+      account-name: ${PREMIUM_BANK_ACCOUNT_NAME:}
+    sepay:
+      webhook-secret: ${SEPAY_WEBHOOK_SECRET:}
+      api-key: ${SEPAY_API_KEY:}
+
+  traffic:
+    # Comma-separated, tried in order. Host your own Overpass server for production.
+    overpass-urls: ${OVERPASS_URLS:https://overpass.private.coffee/api/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter}
+    user-agent: ${OVERPASS_USER_AGENT:traffic-alert-service/1.0}
+    refresh-after: 7d
+    keep-for: 60d
+    max-wait: 8s

@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer commit replaces the check of a pull request, but never interrupts the release of main
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  secrets:
+    name: No secrets in the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Scan the files and the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          scan() { docker run --rm -v "$PWD:/repo:ro" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks:v8.30.1 "$@" --redact --no-banner --verbose; }
+          scan dir /repo --max-archive-depth 2
+          if git cat-file -e "${BASE:-none}^{commit}" 2>/dev/null; then
+            scan git /repo --log-opts="$BASE..HEAD"
+          fi
+
+  test:
+    name: Tests of ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: waymate-service, folder: . }
+          - { name: notification-service, folder: notification-service }
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: waymate
+          POSTGRES_DB: waymate
+          POSTGRES_PASSWORD: only-for-this-test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U waymate"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+      kafka:
+        image: apache/kafka:4.3.2
+        ports: ["9092:9092"]
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      RUN_INTEGRATION_TESTS: "true"
+      POSTGRES_PASSWORD: only-for-this-test
+      JWT_SECRET: only-for-this-test-only-for-this-test
+      PUSH_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - run: sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw -B -ntp verify
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-reports-${{ matrix.name }}
+          path: ${{ matrix.folder }}/target/surefire-reports
+
+  image:
+    name: Image ${{ matrix.image }}
+    needs: [secrets, test]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { image: waymate-service, folder: . }
+          - { image: waymate-notification, folder: notification-service }
+          - { image: waymate-gateway, folder: gateway }
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.name.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: name
+        run: |
+          echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "repository=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # A pull request only proves that the image can be built
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.folder }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ steps.name.outputs.repository }}:${{ steps.name.outputs.tag }}
+            ${{ steps.name.outputs.repository }}:main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  deploy-dev:
+    name: Hand over to waymate-infra
+    needs: image
+    # Set the variable INFRA_REPOSITORY (for example my-name/waymate-infra) when a cluster exists
+    if: github.event_name == 'push' && vars.INFRA_REPOSITORY != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask for the deployment to dev
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_TOKEN }}
+          INFRA_REPOSITORY: ${{ vars.INFRA_REPOSITORY }}
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          gh api "repos/$INFRA_REPOSITORY/dispatches" \
+            -f event_type=image-published -f "client_payload[component]=service" -f "client_payload[tag]=$TAG"

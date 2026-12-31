@@ -1,0 +1,31 @@
+# Production. The server does not start while a required value is missing.
+waymate:
+  cors:
+    # Required
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS}
+  oauth2:
+    google:
+      # Google returns to GOOGLE_REDIRECT_URI. The Expo proxy is for development only.
+      expo-proxy: ""
+  jwt:
+    secret: ${JWT_SECRET}
+  premium:
+    # Never lets the app confirm its own payment, whatever the environment says.
+    dev-mode: false
+
+spring:
+  datasource:
+    password: ${POSTGRES_PASSWORD}
+
+server:
+  # Behind the ingress: take the address of the rider from X-Forwarded-For, which only private proxies may set.
+  forward-headers-strategy: native
+  error:
+    include-stacktrace: never
+
+# The description of the API is for developers.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

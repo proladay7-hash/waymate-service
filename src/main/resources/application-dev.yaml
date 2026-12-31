@@ -1,0 +1,15 @@
+# Shared test server of the developers. Deployed from every commit on main.
+mega:
+  enabled: ${MEGA_ENABLED:false}
+
+waymate:
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:*}
+
+server:
+  # Behind the ingress: take the address of the rider from X-Forwarded-For, which only private proxies may set.
+  forward-headers-strategy: native
+
+logging:
+  level:
+    com.waymate.service: DEBUG

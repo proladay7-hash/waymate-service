@@ -1,0 +1,16 @@
+# Production. The server does not start while a required value is missing.
+spring:
+  datasource:
+    password: ${POSTGRES_PASSWORD}
+waymate:
+  jwt:
+    secret: ${JWT_SECRET}
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS}
+
+# The description of the API is for developers.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
